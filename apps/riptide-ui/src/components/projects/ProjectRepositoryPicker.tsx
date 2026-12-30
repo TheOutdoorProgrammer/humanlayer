@@ -13,7 +13,6 @@ import type { GitHubRepositoryOption } from '@/components/GitHubRepositoryPicker
 import { useMountEffect } from '@/hooks/useMountEffect'
 import { isPathLikeQuery, searchPathQuery } from '@/integrations/desktop/filesystem'
 import { isDesktop } from '@/lib/utils'
-import { getOrgSettingsUrl } from '@/utils/artifact-links'
 
 import { discoverRepositoryDirectory, useRepositoryDiscovery } from './useRepositoryDiscovery'
 
@@ -63,6 +62,7 @@ function ActiveProjectRepositoryPicker({
 	githubRepositoriesLoading,
 	githubError,
 	githubConnected,
+	githubSettingsUrl,
 	discoverRepositories,
 	stagedIdentities,
 	onSelect,
@@ -74,6 +74,7 @@ function ActiveProjectRepositoryPicker({
 	githubRepositoriesLoading: boolean
 	githubError?: string
 	githubConnected?: boolean
+	githubSettingsUrl?: string
 	discoverRepositories: (directory: string) => Promise<ReadonlyArray<DiscoveredGitRepository>>
 	stagedIdentities: ReadonlySet<string>
 	onSelect: (repository: ProjectRepositorySelection) => void
@@ -98,6 +99,12 @@ function ActiveProjectRepositoryPicker({
 	const listId = useId()
 	const query = search.trim()
 	const localDiscovery = isDesktop()
+	const hasGitHubConnection = githubConnected ?? githubRepositories.length > 0
+	const manualGitRemote = !hasGitHubConnection && !githubSettingsUrl
+	const browserSearchLabel = manualGitRemote ? 'Enter a Git remote URL' : 'Search GitHub repositories'
+	const browserSearchPlaceholder = manualGitRemote
+		? 'https://github.com/owner/repository.git'
+		: 'organization/repository'
 	const path = localDiscovery && isPathLikeQuery(query) ? query : ''
 	const discovery = useRepositoryDiscovery(open ? path : '', discoverRepositories)
 
@@ -175,7 +182,7 @@ function ActiveProjectRepositoryPicker({
 				>
 					<Search className="size-4" />
 					{!localDiscovery
-						? 'Search GitHub repositories'
+						? browserSearchLabel
 						: locationRepositoryIdentities
 							? 'Search repository folders'
 							: 'Search a disk path or GitHub repository'}
@@ -189,15 +196,15 @@ function ActiveProjectRepositoryPicker({
 				onEscapeKeyDown={(event) => event.stopPropagation()}
 			>
 				<Command
+					label={localDiscovery ? 'Search repositories' : browserSearchLabel}
 					shouldFilter={false}
 					className="h-auto rounded-none [&_[data-slot=command-input-wrapper]]:h-8 [&_[data-slot=command-input-wrapper]]:shrink-0 [&_[data-slot=command-item]]:rounded-none [&_[data-slot=command-item]]:py-1 [&_[data-slot=command-item]]:text-xs"
 				>
 					<CommandInput
-						aria-label="Search repositories"
 						className="h-8 text-xs"
 						placeholder={
 							!localDiscovery
-								? 'organization/repository'
+								? browserSearchPlaceholder
 								: locationRepositoryIdentities
 									? '~/code or /path/to/repos'
 									: '~/code, /path/to/repos, or organization/repository'
@@ -234,7 +241,8 @@ function ActiveProjectRepositoryPicker({
 								githubMatches={githubMatches}
 								githubRepositoriesLoading={githubRepositoriesLoading}
 								githubError={githubError}
-								githubConnected={githubConnected}
+								githubConnected={hasGitHubConnection}
+								settingsUrl={githubSettingsUrl}
 								added={added}
 								select={select}
 							/>
@@ -321,6 +329,7 @@ function GitHubRepositoryResults({
 	githubRepositoriesLoading,
 	githubError,
 	githubConnected,
+	settingsUrl,
 	added,
 	select,
 }: {
@@ -328,16 +337,25 @@ function GitHubRepositoryResults({
 	githubMatches: ReadonlyArray<ProjectGitHubRepository>
 	githubRepositoriesLoading: boolean
 	githubError?: string
-	githubConnected?: boolean
+	githubConnected: boolean
+	settingsUrl?: string
 	added: (url: string) => boolean
 	select: (repository: ProjectRepositorySelection) => void
 }) {
+	if (!settingsUrl && !githubConnected && !githubRepositoriesLoading && !githubError) {
+		return (
+			<p className="px-2 py-2 text-xs text-muted-foreground">
+				Paste the HTTPS or SSH Git URL. For a private repository, use a host that has Git access.
+			</p>
+		)
+	}
+
 	return (
 		<CommandGroup heading="GitHub repositories">
-			{!githubRepositoriesLoading && !githubError && !(githubConnected ?? githubRepositories.length > 0) && (
+			{settingsUrl && !githubRepositoriesLoading && !githubError && !githubConnected && (
 				<div className="space-y-1 p-2">
 					<Button asChild size="sm" variant="outline">
-						<a href={getOrgSettingsUrl()} target="_blank" rel="noopener noreferrer">
+						<a href={settingsUrl} target="_blank" rel="noopener noreferrer">
 							Connect GitHub
 						</a>
 					</Button>

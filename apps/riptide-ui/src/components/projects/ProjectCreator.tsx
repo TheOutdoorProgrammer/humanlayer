@@ -15,6 +15,7 @@ import { useMountEffect } from '@/hooks/useMountEffect'
 import { getHostId as getDesktopHostId } from '@/integrations/desktop/host'
 import { discoverGitRepositories as discoverGitRepositoriesOnDesktop } from '@/integrations/desktop/repository-discovery'
 import { isDesktop } from '@/lib/utils'
+import { getOrgSettingsUrl } from '@/utils/artifact-links'
 
 import { ProjectRepositoryEditor } from './ProjectRepositoryEditor'
 import {
@@ -119,6 +120,11 @@ export function ProjectCreator({
 	const staged = useWatch({ control: form.control, name: 'repositories' })
 	const stagedIdentities = new Set(staged.map((entry) => normalizeRepositoryIdentity(entry.remoteUrl) ?? ''))
 	const busy = pending || form.formState.isSubmitting
+	const localDiscovery = isDesktop()
+	// The single-user cloud origin points back to the local UI.
+	const githubSettingsUrl = String(import.meta.env.VITE_SINGLE_USER) === 'true' ? undefined : getOrgSettingsUrl()
+	const hasGitHubConnection = githubConnected ?? githubRepositories.length > 0
+	const canBrowseGitHub = hasGitHubConnection || githubSettingsUrl !== undefined
 	const mounted = useRef(true)
 	const submitting = useRef(false)
 	useMountEffect(() => {
@@ -243,9 +249,13 @@ export function ProjectCreator({
 				<div>
 					<h2 className="text-sm font-semibold">Repositories</h2>
 					<p className="text-xs text-muted-foreground">
-						{isDesktop()
-							? 'Find repositories already on your computer or choose from your organization’s GitHub repositories.'
-							: 'Choose from your organization’s GitHub repositories or enter a Git remote. Local folder discovery is available in the desktop app only.'}
+						{canBrowseGitHub
+							? localDiscovery
+								? 'Find repositories already on your computer or choose from your organization’s GitHub repositories.'
+								: 'Choose from your organization’s GitHub repositories or enter a Git remote. Local folder discovery is available in the desktop app only.'
+							: localDiscovery
+								? 'Find repositories on this host or enter a Git remote URL.'
+								: 'Add a repository by entering its HTTPS or SSH Git URL.'}
 					</p>
 				</div>
 				<ProjectRepositoryPicker
@@ -253,7 +263,8 @@ export function ProjectCreator({
 					githubRepositories={githubRepositories}
 					githubRepositoriesLoading={githubRepositoriesLoading}
 					githubError={githubError}
-					githubConnected={githubConnected}
+					githubConnected={hasGitHubConnection}
+					githubSettingsUrl={githubSettingsUrl}
 					discoverRepositories={discoverRepositories}
 					stagedIdentities={stagedIdentities}
 					onSelect={stage}

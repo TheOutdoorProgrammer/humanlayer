@@ -102,7 +102,7 @@ function useProjectGitHubRepositories(): {
 		loading: connectionsQuery.isLoading || repositoryQueries.some((query) => query.isLoading),
 		error:
 			connectionsQuery.isError || repositoryQueries.some((query) => query.isError)
-				? 'Could not load some GitHub repositories. Check the GitHub connection in cloud settings and try again.'
+				? 'Could not load some GitHub repositories. Paste a Git remote URL to add a repository.'
 				: undefined,
 	}
 }
