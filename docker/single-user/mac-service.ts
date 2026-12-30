@@ -51,10 +51,39 @@ function launchctl(...args: string[]) {
 	return Bun.spawnSync(['/bin/launchctl', ...args], { stdout: 'pipe', stderr: 'pipe' })
 }
 
-function requireLaunchctl(...args: string[]) {
-	const response = launchctl(...args)
+type Launchctl = (...args: string[]) => { exitCode: number; stderr: Buffer }
+
+function requireSuccess(command: string, response: ReturnType<Launchctl>) {
 	if (response.exitCode !== 0) {
-		throw new Error(`launchctl ${args[0]} failed. ${response.stderr.toString().trim()}`)
+		throw new Error(`launchctl ${command} failed. ${response.stderr.toString().trim()}`)
+	}
+}
+
+export async function unloadLaunchAgent(target: string, run: Launchctl = launchctl, pause = Bun.sleep) {
+	if (run('print', target).exitCode !== 0) return false
+	requireSuccess('bootout', run('bootout', target))
+
+	// bootout can succeed while launchd is still removing the job.
+	for (let attempt = 0; attempt < 60; attempt++) {
+		if (run('print', target).exitCode !== 0) return true
+		await pause(250)
+	}
+	throw new Error(`LaunchAgent ${target} is still stopping. Try the command again after it unloads.`)
+}
+
+export async function bootstrapLaunchAgent(
+	domain: string,
+	plist: string,
+	replacing: boolean,
+	run: Launchctl = launchctl,
+	pause = Bun.sleep,
+) {
+	for (let attempt = 0; ; attempt++) {
+		const response = run('bootstrap', domain, plist)
+		if (response.exitCode === 0) return
+		const ioError = response.exitCode === 5 || /Bootstrap failed: 5\b/.test(response.stderr.toString())
+		if (!replacing || !ioError || attempt >= 3) requireSuccess('bootstrap', response)
+		await pause(250)
 	}
 }
 
@@ -112,8 +141,7 @@ export function macService(origin: string, script: string) {
 			if (oldArgs.exitCode === 0) {
 				const args = JSON.parse(oldArgs.stdout.toString()) as string[]
 				if (args.includes(origin) && args.some((arg) => arg.endsWith('docker/single-user/connect.ts'))) {
-					const oldTarget = `${domain}/${legacyLabel}`
-					if (launchctl('print', oldTarget).exitCode === 0) requireLaunchctl('bootout', oldTarget)
+					await unloadLaunchAgent(`${domain}/${legacyLabel}`)
 					await unlink(oldPlist)
 				}
 			}
@@ -122,17 +150,18 @@ export function macService(origin: string, script: string) {
 				if (error.code !== 'ENOENT') throw error
 				return ''
 			})
+			let replacing = false
 			if (oldConfig !== serviceConfig) {
-				if (loaded()) requireLaunchctl('bootout', target)
+				replacing = await unloadLaunchAgent(target)
 				await Bun.write(plist, serviceConfig, { mode: 0o600 })
 			}
 			await chmod(plist, 0o600)
 			const lint = Bun.spawnSync(['/usr/bin/plutil', '-lint', plist])
 			if (lint.exitCode !== 0) throw new Error(`Could not validate ${plist}. ${lint.stdout.toString().trim()}`)
 			if (!loaded()) {
-				requireLaunchctl('enable', target)
+				requireSuccess('enable', launchctl('enable', target))
 				try {
-					requireLaunchctl('bootstrap', domain, plist)
+					await bootstrapLaunchAgent(domain, plist, replacing)
 				} catch (error) {
 					throw new Error(
 						`Could not load ${plist}. Run launchctl print ${target} and check the ownership of the plist. ${
@@ -152,7 +181,7 @@ export function macService(origin: string, script: string) {
 			console.log(`Log file ${log}`)
 		},
 		async uninstall() {
-			if (loaded()) requireLaunchctl('bootout', target)
+			await unloadLaunchAgent(target)
 			await unlink(plist).catch((error: NodeJS.ErrnoException) => {
 				if (error.code !== 'ENOENT') throw error
 			})

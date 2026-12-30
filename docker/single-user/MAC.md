@@ -17,7 +17,7 @@ Check the service and locate its log from the checkout.
 bun --no-env-file docker/single-user/connect.ts https://example.org --status
 ```
 
-If `launchctl` reports error 5, check the status output first. Run the installer from Terminal in your signed-in desktop session, without `sudo`. If the error persists, the installer prints the path of the plist and the command to inspect its launchd state. The daemon appears in **Hosts** once it connects.
+Run the installer from Terminal in your signed-in desktop session, without `sudo`. When replacing a loaded service, the installer waits for launchd to unload it and retries a transient error 5. If the error persists, the installer prints the path of the plist and the command to inspect its launchd state. The daemon appears in **Hosts** once it connects.
 
 Run this command to remove the service and Keychain entry.
 
