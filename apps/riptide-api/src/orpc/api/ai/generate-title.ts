@@ -5,6 +5,9 @@ import { createRiptideReliableLanguageModel } from '../../../lib/reliable-langua
 import { apiBaseOrgRequired } from '../../base'
 
 export const generateTitleProcedure = apiBaseOrgRequired.ai.generateTitle.handler(async ({ input, errors }) => {
+	if (process.env.HUMANLAYER_SINGLE_USER === 'true') {
+		return { title: input.text.trim().split('\n')[0]?.slice(0, 72) || 'Untitled task' }
+	}
 	try {
 		const title = await generateTaskSummary(input.text, { model: createRiptideReliableLanguageModel('haiku') })
 		return { title }

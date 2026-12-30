@@ -1,7 +1,29 @@
 import { AutoPaginatable } from '@workos-inc/node'
+import { z } from 'zod'
 
 import { requireEnvironment } from '../lib/environment'
 import type { WorkosSdkAdapter } from '../lib/workos-service'
+
+const workspaces = z.array(
+	z.object({
+		id: z.string().regex(/^org_[a-z0-9_]+$/),
+		name: z.string().min(1),
+		databaseId: z.uuid(),
+	}),
+)
+
+export function localOrganizations() {
+	const organizations = workspaces.parse([
+		{ id: 'org_selfhosted', name: 'Personal', databaseId: requireEnvironment('LOCAL_ORGANIZATION_ID') },
+		...JSON.parse(process.env.EXTRA_ORGANIZATIONS ?? '[]'),
+	])
+	for (const key of ['id', 'databaseId'] as const) {
+		if (new Set(organizations.map((org) => org[key])).size !== organizations.length) {
+			throw new Error(`Duplicate organization ${key}`)
+		}
+	}
+	return organizations
+}
 
 const unsupported = (): never => {
 	throw new Error('This operation requires an external identity provider')
@@ -30,18 +52,18 @@ export function localDirectory(): WorkosSdkAdapter {
 		locale: null,
 		profilePictureUrl: null,
 	}
-	const organization = {
+	const organizations = localOrganizations().map(({ id, name }) => ({
 		...fields,
 		object: 'organization' as const,
-		id: 'org_selfhosted',
-		name: 'Personal',
+		id,
+		name,
 		allowProfilesOutsideOrganization: false,
 		domains: [],
-	}
-	const membership = {
+	}))
+	const memberships = organizations.map((organization) => ({
 		...fields,
 		object: 'organization_membership' as const,
-		id: 'om_selfhosted',
+		id: `om_${organization.id}`,
 		organizationId: organization.id,
 		organizationName: organization.name,
 		userId: user.id,
@@ -49,15 +71,16 @@ export function localDirectory(): WorkosSdkAdapter {
 		role: { slug: 'admin' },
 		directoryManaged: false,
 		customAttributes: {},
-	}
+	}))
+	const findOrganization = (id: string) => organizations.find((org) => org.id === id)
 	return {
 		config: { redirectUri: '', clientId: '' },
-		countActiveOrganizationMemberships: async (id) => Number(id === organization.id),
+		countActiveOrganizationMemberships: async (id) => Number(Boolean(findOrganization(id))),
 		countPendingInvitations: async () => 0,
 		verifyWebhook: unsupported,
 		getMembershipWebhookEvent: unsupported,
 		organizations: {
-			getOrganization: async (id) => (id === organization.id ? organization : unsupported()),
+			getOrganization: async (id) => findOrganization(id) ?? unsupported(),
 			createOrganization: unsupported,
 			updateOrganization: unsupported,
 		},
@@ -66,17 +89,15 @@ export function localDirectory(): WorkosSdkAdapter {
 			listUsers: async (query) =>
 				page(
 					(query?.email && query.email !== user.email) ||
-						(query?.organizationId && query.organizationId !== organization.id)
+						(query?.organizationId && !findOrganization(query.organizationId))
 						? []
 						: [user],
 				),
 			listOrganizationMemberships: async (query) =>
 				page(
-					(query.userId && query.userId !== user.id) ||
-						(query.organizationId && query.organizationId !== organization.id) ||
-						(query.statuses && !query.statuses.includes('active'))
+					(query.userId && query.userId !== user.id) || (query.statuses && !query.statuses.includes('active'))
 						? []
-						: [membership],
+						: memberships.filter((m) => !query.organizationId || m.organizationId === query.organizationId),
 				),
 			listInvitations: async () => page([]),
 			listUserApiKeys: async () => page([]),

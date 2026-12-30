@@ -29,6 +29,7 @@ export function logout(request: Request) {
 }
 
 export async function login(request: Request, username: string, hash: string) {
+	const pairing = new URL(request.url).searchParams.has('pair')
 	if (request.method === 'POST') {
 		if (Date.now() < nextAttempt) return new Response('Try again shortly.', { status: 429 })
 		nextAttempt = Date.now() + 1000
@@ -43,7 +44,7 @@ export async function login(request: Request, username: string, hash: string) {
 			for (const [token, expires] of sessions) if (expires <= Date.now()) sessions.delete(token)
 			const token = randomBytes(32).toString('hex')
 			sessions.set(token, Date.now() + lifetime * 1000)
-			return redirect('/', token)
+			return redirect(pairing ? '/pair' : '/', token)
 		}
 	} else if (request.method !== 'GET') {
 		return new Response(null, { status: 405 })
@@ -57,7 +58,7 @@ export async function login(request: Request, username: string, hash: string) {
 		form{width:min(21rem,85vw);display:grid;gap:1.25rem}h1{font-size:1.6rem;margin:0}
 		label{display:grid;gap:.5rem}input,button{padding:.8rem;border:1px solid #66647a;border-radius:.45rem;font:inherit}
 		input{background:#262532;color:inherit}button{background:#cbb6ff;color:#161322;font-weight:600;cursor:pointer}
-		</style><form action="/login" method="post"><h1>HumanLayer</h1>
+		</style><form action="/login${pairing ? '?pair=1' : ''}" method="post"><h1>HumanLayer</h1>
 		${failed ? '<div role="alert">Check your username and password.</div>' : ''}
 		<label>Username<input name="username" autocomplete="username" required autofocus></label>
 		<label>Password<input type="password" name="password" autocomplete="current-password" required></label>

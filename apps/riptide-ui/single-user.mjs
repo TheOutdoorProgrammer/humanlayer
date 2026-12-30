@@ -17,6 +17,7 @@ await build({
 		},
 	},
 	define: {
+		'import.meta.env.VITE_SINGLE_USER': 'true',
 		'import.meta.env.VITE_PUBLIC_SYNC_ORIGIN': 'window.location.origin',
 		'import.meta.env.VITE_PUBLIC_RIPTIDE_API_ORIGIN': 'window.location.origin',
 		'import.meta.env.VITE_PUBLIC_CLOUD_ORIGIN': 'window.location.origin',

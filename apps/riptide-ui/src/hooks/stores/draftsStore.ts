@@ -2,7 +2,11 @@ import type { Content } from '@tiptap/core'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
-export const DRAFTS_STORAGE_KEY = 'riptide-session-drafts'
+const localOrganization = import.meta.env.VITE_SINGLE_USER && sessionStorage.getItem('humanlayer.organization')
+export const DRAFTS_STORAGE_KEY =
+	localOrganization && localOrganization !== 'org_selfhosted'
+		? `riptide-session-drafts:${localOrganization}`
+		: 'riptide-session-drafts'
 
 interface DraftsState {
 	drafts: Record<string, Content | null>

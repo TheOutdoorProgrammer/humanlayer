@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { migrate } from 'drizzle-orm/postgres-js/migrator'
 import { Effect, Layer } from 'effect'
 import { decodeJwt } from 'jose'
+import { z } from 'zod'
 
 import { JWTValidator } from '../../../riptide-electric-proxy/src/auth/effect/jwt-validator.service'
 import { makeProxyRuntimeConfig } from '../../../riptide-electric-proxy/src/lib/effect/proxy-runtime-config.service'
@@ -15,14 +16,16 @@ import { appRuntime } from '../effects/app-runtime'
 import { requireEnvironment } from '../lib/environment'
 import { apiHandler, daemonApiHandler } from '../orpc'
 import { workosSdkAdapter as directory } from '../workos'
+import { localOrganizations } from './directory'
 import { localFiles, serveFile } from './files'
 import { hasSession, login, logout, sessionToken } from './login'
+import { pair, pairedDaemon, redeem } from './pair'
 import { observe } from './telemetry'
 
 const origin = requireEnvironment('APP_ORIGIN')
 const username = requireEnvironment('OWNER_USERNAME')
 const hash = requireEnvironment('OWNER_PASSWORD_HASH')
-const organizationId = requireEnvironment('LOCAL_ORGANIZATION_ID')
+const organizations = localOrganizations()
 if (
 	process.env.HUMANLAYER_SINGLE_USER !== 'true' ||
 	!hash.startsWith('$argon2id$') ||
@@ -32,30 +35,38 @@ if (
 	throw new Error('Expected single-user mode, an Argon2id hash and an HTTPS origin')
 }
 const user = await directory.userManagement.getUser('user_selfhosted')
-const organization = await directory.organizations.getOrganization('org_selfhosted')
-const auth = {
-	userId: user.id,
-	organizationId,
-	workosOrganizationId: organization.id,
-	role: 'admin',
-	roles: ['admin'],
-	permissions: [],
-	entitlements: [],
-	sessionId: 'local',
-}
+const accounts = new Map(
+	organizations.map((org) => [
+		org.id,
+		{
+			userId: user.id,
+			organizationId: org.databaseId,
+			workosOrganizationId: org.id,
+			role: 'admin',
+			roles: ['admin'],
+			permissions: [],
+			entitlements: [],
+			sessionId: 'local',
+		},
+	]),
+)
 const daemonOrigin = process.env.DAEMON_ORIGIN
-const daemonKeys = new Map<string, string>(Object.entries(JSON.parse(process.env.DAEMON_PUBLIC_KEYS ?? '{}')))
+const daemonKeys = z
+	.record(z.uuid(), z.object({ key: z.string(), organizationId: z.string() }))
+	.parse(JSON.parse(process.env.DAEMON_PUBLIC_KEYS ?? '{}'))
 async function validateDaemonToken(token: string) {
 	try {
 		// Unverified hostId only selects the pinned key. Each host has its own signer.
 		const { hostId } = decodeJwt(token)
 		if (typeof hostId !== 'string') return null
-		const key = daemonKeys.get(hostId)
-		if (!key) return null
-		const claims = await verifyDaemonToken(key, token)
+		const binding = Object.hasOwn(daemonKeys, hostId) && daemonKeys[hostId]
+		if (!binding) return pairedDaemon(token)
+		const account = accounts.get(binding.organizationId)
+		if (!account) return null
+		const claims = await verifyDaemonToken(binding.key, token)
 		return claims &&
 			claims.userId === user.id &&
-			claims.organizationId === organizationId &&
+			claims.organizationId === account.organizationId &&
 			claims.hostId === hostId
 			? claims
 			: null
@@ -65,14 +76,18 @@ async function validateDaemonToken(token: string) {
 }
 
 await migrate(db, { migrationsFolder: 'packages/db/drizzle' })
-const sql = db.$client
-await sql`insert into organizations (id, name, workos_organization_id)
+await db.$client.begin(async (sql) => {
+	for (const organization of organizations) {
+		const organizationId = organization.databaseId
+		await sql`insert into organizations (id, name, workos_organization_id)
 	values (${organizationId}, ${organization.name}, ${organization.id}) on conflict (id) do nothing`
-const [existing] = await sql`select workos_organization_id from organizations where id = ${organizationId}`
-if (existing?.workos_organization_id !== organization.id) throw new Error('Unexpected organization')
-await sql`insert into user_settings (user_id, organization_id, experiment_flags)
+		const [existing] = await sql`select workos_organization_id from organizations where id = ${organizationId}`
+		if (existing?.workos_organization_id !== organization.id) throw new Error('Unexpected organization')
+		await sql`insert into user_settings (user_id, organization_id, experiment_flags)
 	values (${user.id}, ${organizationId}, '{"codexInAppSignInEnabled":true,"claudeInAppSignInEnabled":true}'::jsonb)
 	on conflict (user_id, organization_id) do nothing`
+	}
+})
 
 const services = {
 	workos: directory,
@@ -94,7 +109,13 @@ const sync = createApp({
 		makeAppLayer({
 			proxyRuntimeConfig: makeProxyRuntimeConfig(config),
 			authLayer: Layer.succeed(JWTValidator, {
-				validateJWT: (token) => (hasSession(token) ? Effect.succeed(auth) : Effect.die('Invalid session')),
+				validateJWT: (token) => {
+					const [session, id] = token.split(':')
+					const account = id && accounts.get(id)
+					return session && hasSession(session) && account
+						? Effect.succeed(account)
+						: Effect.die('Invalid session')
+				},
 			}),
 		}),
 	),
@@ -112,10 +133,13 @@ async function route(req: Request) {
 	if (host !== new URL(origin).host && !internal && !(path === '/file' && host === '127.0.0.1:8080'))
 		return reject(403)
 	if (path === '/file') return serveFile(req)
+	if (path === '/pair/redeem' && !source && !internal) return redeem(req)
 
 	const supplied = req.headers.get('x-daemon-authorization')
 	const daemon = supplied && (await validateDaemonToken(supplied))
 	const syncRoute = /^\/(v[123]|streams)\//.test(path)
+	const selected = req.headers.get('authorization')?.match(/^Bearer local:(org_[a-z0-9_]+)$/)?.[1]
+	const auth = selected && accounts.get(selected)
 	if (supplied !== null || internal || path.startsWith('/rpc/daemon/')) {
 		if (!daemon) return reject(401)
 		if (path.startsWith('/rpc/daemon/v1/')) {
@@ -129,14 +153,16 @@ async function route(req: Request) {
 	} else {
 		if (req.method !== 'GET' && req.method !== 'HEAD' && source !== origin) return reject(403)
 		if (path === '/login') return login(req, username, hash)
+		if (path === '/pair') return pair(req, user.id, organizations)
 		if (path === '/logout' && req.method === 'POST') return logout(req)
 		if (!hasSession(sessionToken(req))) {
 			return req.method === 'GET' && req.headers.get('accept')?.includes('text/html')
 				? Response.redirect(`${origin}/login`, 303)
 				: reject(401)
 		}
-		if (path === '/account') return Response.json({ user, organizationId: organization.id })
+		if (path === '/account') return Response.json({ user, organizations: [...accounts.keys()] })
 		if (path.startsWith('/rpc/api/v1/')) {
+			if (!auth) return reject(403)
 			const headers = new Headers(req.headers)
 			headers.delete('cookie')
 			headers.delete('authorization')
@@ -151,7 +177,10 @@ async function route(req: Request) {
 		const headers = new Headers(req.headers)
 		headers.delete('cookie')
 		headers.delete('authorization')
-		if (!daemon) headers.set('authorization', `Bearer ${sessionToken(req)}`)
+		if (!daemon) {
+			if (!auth) return reject(403)
+			headers.set('authorization', `Bearer ${sessionToken(req)}:${auth.workosOrganizationId}`)
+		}
 		return sync.fetch(new Request(req, { headers }))
 	}
 	if (req.method !== 'GET' && req.method !== 'HEAD') return reject(405)
