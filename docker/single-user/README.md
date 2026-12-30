@@ -4,6 +4,10 @@ Run the web app and sync proxy behind one private HTTPS origin. One local accoun
 
 ## Connect a Mac
 
+For a daemon that starts at login and stays paired across restarts, see [Run the Mac service](MAC.md). Manage persistent devices at `/pair`.
+
+### Temporary connection
+
 Install Bun and Git. From the repository root, use the URL of your server.
 
 ```sh

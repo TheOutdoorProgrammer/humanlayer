@@ -16,6 +16,8 @@ import { appRuntime } from '../effects/app-runtime'
 import { requireEnvironment } from '../lib/environment'
 import { apiHandler, daemonApiHandler } from '../orpc'
 import { workosSdkAdapter as directory } from '../workos'
+import { createDeviceStore } from './devices'
+import { taskDiffAvailability } from './diffs'
 import { localOrganizations } from './directory'
 import { localFiles, serveFile } from './files'
 import { hasSession, login, logout, sessionToken } from './login'
@@ -60,7 +62,14 @@ async function validateDaemonToken(token: string) {
 		const { hostId } = decodeJwt(token)
 		if (typeof hostId !== 'string') return null
 		const binding = Object.hasOwn(daemonKeys, hostId) && daemonKeys[hostId]
-		if (!binding) return pairedDaemon(token)
+		if (!binding) {
+			const claims = await pairedDaemon(token, devices)
+			return claims &&
+				claims.userId === user.id &&
+				organizations.some((o) => o.databaseId === claims.organizationId)
+				? claims
+				: null
+		}
 		const account = accounts.get(binding.organizationId)
 		if (!account) return null
 		const claims = await verifyDaemonToken(binding.key, token)
@@ -76,6 +85,7 @@ async function validateDaemonToken(token: string) {
 }
 
 await migrate(db, { migrationsFolder: 'packages/db/drizzle' })
+const devices = await createDeviceStore(db.$client)
 await db.$client.begin(async (sql) => {
 	for (const organization of organizations) {
 		const organizationId = organization.databaseId
@@ -133,7 +143,7 @@ async function route(req: Request) {
 	if (host !== new URL(origin).host && !internal && !(path === '/file' && host === '127.0.0.1:8080'))
 		return reject(403)
 	if (path === '/file') return serveFile(req)
-	if (path === '/pair/redeem' && !source && !internal) return redeem(req)
+	if (path === '/pair/redeem' && !source && !internal) return redeem(req, devices)
 
 	const supplied = req.headers.get('x-daemon-authorization')
 	const daemon = supplied && (await validateDaemonToken(supplied))
@@ -153,7 +163,7 @@ async function route(req: Request) {
 	} else {
 		if (req.method !== 'GET' && req.method !== 'HEAD' && source !== origin) return reject(403)
 		if (path === '/login') return login(req, username, hash)
-		if (path === '/pair') return pair(req, user.id, organizations)
+		if (path === '/pair') return pair(req, user.id, organizations, devices)
 		if (path === '/logout' && req.method === 'POST') return logout(req)
 		if (!hasSession(sessionToken(req))) {
 			return req.method === 'GET' && req.headers.get('accept')?.includes('text/html')
@@ -161,6 +171,15 @@ async function route(req: Request) {
 				: reject(401)
 		}
 		if (path === '/account') return Response.json({ user, organizations: [...accounts.keys()] })
+		if (path.startsWith('/local/task-diffs/')) {
+			if (!auth) return reject(403)
+			if (req.method !== 'GET') return reject(405)
+			return taskDiffAvailability(
+				config.durableStreamsOrigin,
+				auth.organizationId,
+				path.slice('/local/task-diffs/'.length),
+			)
+		}
 		if (path.startsWith('/rpc/api/v1/')) {
 			if (!auth) return reject(403)
 			const headers = new Headers(req.headers)
@@ -198,12 +217,12 @@ Bun.serve({
 		headers.delete('access-control-allow-origin')
 		headers.set('Cache-Control', 'private, no-store, no-transform')
 		// A no-referrer policy gives HTML form POSTs an opaque Origin.
-		headers.set('Referrer-Policy', 'same-origin')
+		if (!headers.has('Referrer-Policy')) headers.set('Referrer-Policy', 'same-origin')
 		headers.set('X-Content-Type-Options', 'nosniff')
 		if (!headers.has('Content-Security-Policy')) {
 			headers.set(
 				'Content-Security-Policy',
-				"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+				"default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-0r5GZwtwF8wnUFNP7omehTi8gqJLfihJSsTKg3hSi6k='; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; worker-src 'self' blob:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
 			)
 		}
 		return new Response(response.body, { status: response.status, headers })

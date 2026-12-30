@@ -3,11 +3,27 @@ import react from '@vitejs/plugin-react'
 import { build } from 'vite'
 
 const root = import.meta.dirname
+// Tailwind resolves nested imports before Vite's transform hooks.
+const localFonts = {
+	name: 'single-user-local-fonts',
+	enforce: 'post',
+	generateBundle(_, bundle) {
+		for (const asset of Object.values(bundle)) {
+			if (asset.type !== 'asset' || !asset.fileName.endsWith('.css')) continue
+			if (typeof asset.source === 'string') {
+				asset.source = asset.source.replace(
+					/@import\s*(?:url\()?["']https:\/\/fonts\.googleapis\.com\/css2[^"']+["']\)?\s*;/g,
+					'',
+				)
+			}
+		}
+	},
+}
 await build({
 	root,
 	configFile: false,
 	envFile: false,
-	plugins: [react(), tailwind()],
+	plugins: [react(), tailwind(), localFonts],
 	resolve: {
 		dedupe: ['react', 'react-dom'],
 		alias: {

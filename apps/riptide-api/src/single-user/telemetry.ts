@@ -20,7 +20,8 @@ const requests = Metric.counter('humanlayer.requests')
 function group(path: string) {
 	if (path.startsWith('/rpc/daemon/')) return 'daemon'
 	if (path.startsWith('/rpc/api/')) return 'api'
-	if (/^\/(v[123]|streams)\//.test(path)) return 'sync'
+	if (/^\/(v[123]|streams|local\/task-diffs)\//.test(path)) return 'sync'
+	if (path === '/pair' || path === '/pair/redeem') return 'pair'
 	if (path === '/login' || path === '/logout') return 'login'
 	if (path === '/file') return 'artifact'
 	return 'ui'
