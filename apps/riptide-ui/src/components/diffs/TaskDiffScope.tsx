@@ -6,6 +6,7 @@ import { type ReactNode, useMemo, useState } from 'react'
 import {
 	createTaskDiffFilesDatabase,
 	createTaskDiffVersionsDatabase,
+	probeLocalTaskDiffAvailability,
 	probeTaskDiffProtocol,
 	type TaskDiffFilesStreamDB,
 	type TaskDiffVersionsStreamDB,
@@ -114,6 +115,8 @@ export function TaskDiffDatabaseScope({
 
 	useMountEffect(() => {
 		let active = true
+		const singleUser = String(import.meta.env.VITE_SINGLE_USER) === 'true'
+		const abort = new AbortController()
 		let openedFiles: TaskDiffFilesStreamDB | null = null
 		let openedVersions: TaskDiffVersionsStreamDB | null = null
 		let filesTimer: ReturnType<typeof setTimeout> | undefined
@@ -134,6 +137,12 @@ export function TaskDiffDatabaseScope({
 					if (!active) return
 					database.close()
 					showFilesFailure(error)
+					if (singleUser) {
+						openedFiles = null
+						setFilesDatabase(null)
+						scheduleLocalProbe()
+						return
+					}
 					filesTimer = setTimeout(openFiles, TASK_DIFF_FILES_RETRY_INTERVAL_MS)
 				},
 			)
@@ -148,8 +157,6 @@ export function TaskDiffDatabaseScope({
 			setFilesError(error instanceof Error ? error : new Error('Unable to load task diff files'))
 			setFilesStatus('unavailable')
 		}
-		openFiles()
-
 		const openVersions = () => {
 			const database = createTaskDiffVersionsDatabase(location)
 			openedVersions = database
@@ -163,12 +170,59 @@ export function TaskDiffDatabaseScope({
 				},
 				(error: unknown) => {
 					if (!active) return
+					if (singleUser) {
+						database.close()
+						openedVersions = null
+						setVersionsDatabase(null)
+						scheduleLocalProbe()
+						if (isNotFoundError(error)) {
+							setVersionsError(null)
+							setVersionsStatus('loading')
+							return
+						}
+					}
 					setVersionsError(
 						error instanceof Error ? error : new Error('Unable to load task diff file versions'),
 					)
 					setVersionsStatus('unavailable')
 				},
 			)
+		}
+		const scheduleLocalProbe = () => {
+			if (probeTimer !== undefined) return
+			probeTimer = setTimeout(() => {
+				probeTimer = undefined
+				void probeLocal()
+			}, TASK_DIFF_PROTOCOL_PROBE_INTERVAL_MS)
+		}
+		const probeLocal = async () => {
+			try {
+				const { files, protocol: nextProtocol } = await probeLocalTaskDiffAvailability(location, abort.signal)
+				if (!active) return
+				setProtocol(nextProtocol)
+				if (!openedFiles) {
+					setFilesError(null)
+					setFilesStatus('loading')
+					if (files) openFiles()
+				}
+				if (!openedVersions) {
+					setVersionsError(null)
+					setVersionsStatus(nextProtocol === 'update-required' ? 'unavailable' : 'loading')
+					if (nextProtocol === 'versions') openVersions()
+				}
+			} catch (error) {
+				if (!active) return
+				const problem = error instanceof Error ? error : new Error('Could not check task diff streams.')
+				if (!openedFiles) {
+					setFilesError(problem)
+					setFilesStatus('unavailable')
+				}
+				if (!openedVersions) {
+					setVersionsError(problem)
+					setVersionsStatus('unavailable')
+				}
+			}
+			if (!openedFiles || !openedVersions) scheduleLocalProbe()
 		}
 		// Until the new stream exists, keep checking: the first capture creates it, and an
 		// updated daemon creates it next to an old `diff-patches` stream.
@@ -195,10 +249,15 @@ export function TaskDiffDatabaseScope({
 				},
 			)
 		}
-		probe()
+		if (singleUser) void probeLocal()
+		else {
+			openFiles()
+			probe()
+		}
 
 		return () => {
 			active = false
+			abort.abort()
 			if (filesTimer !== undefined) clearTimeout(filesTimer)
 			if (probeTimer !== undefined) clearTimeout(probeTimer)
 			const presentation = useTaskDiffReviewStore.getState().presentationByTask[taskId]

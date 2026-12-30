@@ -6,6 +6,7 @@ import {
 	TaskDiffFileRowStandardSchema,
 	TaskDiffFileVersionRowStandardSchema,
 } from '@humanlayer/streams/diff'
+import { z } from 'zod'
 
 import { VITE_PUBLIC_SYNC_ORIGIN } from '@/collections/config'
 
@@ -50,6 +51,11 @@ export interface TaskDiffDatabases {
  * - `none`: no capture yet.
  */
 export type TaskDiffProtocol = 'versions' | 'update-required' | 'none'
+
+const localTaskDiffAvailability = z.object({
+	files: z.boolean(),
+	protocol: z.enum(['versions', 'update-required', 'none']),
+})
 
 type TaskDiffStreamName = 'diff-files' | 'diff-patches' | 'diff-file-versions'
 
@@ -97,4 +103,17 @@ export async function probeTaskDiffProtocol(location: TaskDiffStreamLocation): P
 	])
 	if (versions.exists) return 'versions'
 	return patches.exists ? 'update-required' : 'none'
+}
+
+export async function probeLocalTaskDiffAvailability(
+	{ taskId, getAccessToken }: TaskDiffStreamLocation,
+	signal: AbortSignal,
+) {
+	const token = await getAccessToken()
+	const response = await fetch(`/local/task-diffs/${encodeURIComponent(taskId)}`, {
+		headers: token ? { Authorization: `Bearer ${token}` } : {},
+		signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+	})
+	if (!response.ok) throw new Error(`Could not check task diff streams (HTTP ${response.status}).`)
+	return localTaskDiffAvailability.parse(await response.json())
 }
