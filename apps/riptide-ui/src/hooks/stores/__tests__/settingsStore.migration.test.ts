@@ -1,5 +1,5 @@
 import { DEFAULT_CLAUDE_EFFORT, DEFAULT_CODEX_REASONING } from '@humanlayer/ai/config'
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 
 import {
 	LEGACY_CODING_AGENT_SETUP_HOST_ID,
@@ -60,11 +60,60 @@ describe('settingsStore keybinding setters', () => {
 		expect(useSettingsStore.getState().sendMessageKeybinding).toBe('mod+enter')
 	})
 
-	test('both keybindings appear in the persisted subset', () => {
-		const partialize = useSettingsStore.persist.getOptions().partialize
-		const persisted = partialize?.(useSettingsStore.getState()) as Record<string, unknown>
-		expect(persisted.archiveKeybinding).toBe('mod+e')
-		expect(persisted.sendMessageKeybinding).toBe('mod+enter')
+	test('migrates device preferences and retains them after a stale tab persists its settings', async () => {
+		localStorage.clear()
+		localStorage.setItem(
+			'riptide-settings',
+			JSON.stringify({
+				version: 40,
+				state: {
+					archiveKeybinding: 'e',
+					sendMessageKeybinding: 'enter',
+					minimalistUiEnabled: false,
+					theme: 'dracula',
+				},
+			}),
+		)
+
+		await useSettingsStore.persist.rehydrate()
+		expect(useSettingsStore.getState()).toMatchObject({
+			archiveKeybinding: 'e',
+			sendMessageKeybinding: 'enter',
+			minimalistUiEnabled: false,
+			theme: 'dracula',
+		})
+
+		useSettingsStore.setState({
+			archiveKeybinding: 'mod+e',
+			sendMessageKeybinding: 'mod+enter',
+			minimalistUiEnabled: true,
+		})
+		useSettingsStore.getState().applyIntegrationCapabilities(null)
+		await useSettingsStore.persist.rehydrate()
+		expect(useSettingsStore.getState()).toMatchObject({
+			archiveKeybinding: 'e',
+			sendMessageKeybinding: 'enter',
+			minimalistUiEnabled: false,
+			theme: 'dracula',
+		})
+		localStorage.clear()
+		await useSettingsStore.persist.rehydrate()
+	})
+
+	test('applies a device preference from another tab without writing a settings snapshot', () => {
+		const key = 'riptide-send-message-keybinding'
+		useSettingsStore.getState().setSendMessageKeybinding('mod+enter')
+
+		localStorage.setItem(key, 'enter')
+		const write = vi.spyOn(localStorage, 'setItem')
+		const event = new StorageEvent('storage', { key, newValue: 'enter' })
+		Object.defineProperty(event, 'storageArea', { value: localStorage })
+		window.dispatchEvent(event)
+
+		expect(useSettingsStore.getState().sendMessageKeybinding).toBe('enter')
+		expect(write).not.toHaveBeenCalled()
+		write.mockRestore()
+		useSettingsStore.getState().setSendMessageKeybinding('mod+enter')
 	})
 })
 

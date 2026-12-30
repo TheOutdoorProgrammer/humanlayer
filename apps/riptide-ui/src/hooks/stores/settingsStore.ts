@@ -16,7 +16,7 @@ import {
 	type XaiModelOption,
 } from '@humanlayer/ui/constants/models'
 import type { PermissionsMode } from '@humanlayer/ui/constants/permission-modes'
-import { create } from 'zustand'
+import { create, type StateCreator } from 'zustand'
 import { persist } from 'zustand/middleware'
 
 import { getEditorEnvironment } from '@/integrations/desktop/workspace-config'
@@ -418,6 +418,68 @@ type PersistedSettingsState = Omit<
 }
 
 const SETTINGS_STORAGE_KEY = 'riptide-settings'
+const ARCHIVE_KEYBINDING_STORAGE = { key: 'riptide-archive-keybinding', values: ['mod+e', 'e'] } as const
+const SEND_MESSAGE_KEYBINDING_STORAGE = {
+	key: 'riptide-send-message-keybinding',
+	values: ['mod+enter', 'enter'],
+} as const
+const MINIMALIST_UI_STORAGE = { key: 'riptide-minimalist-ui', values: [true, false] } as const
+
+function saveDevicePreference(key: string, value: string | boolean) {
+	try {
+		window.localStorage.setItem(key, String(value))
+	} catch {
+		// Keep the preference for the current tab when browser storage is unavailable.
+	}
+}
+
+function readDevicePreference<T extends string | boolean>(
+	{ key, values }: { key: string; values: readonly [T, ...T[]] },
+	legacyValue?: T,
+): T {
+	const legacy = values.find((value) => value === legacyValue)
+	try {
+		const raw = window.localStorage.getItem(key)
+		const stored = values.find((value) => String(value) === raw)
+		if (stored !== undefined) return stored
+		if (legacy !== undefined) saveDevicePreference(key, legacy)
+	} catch {
+		// Keep an existing preference supplied by the settings snapshot.
+	}
+	return legacy ?? values[0]
+}
+
+function readDevicePreferences(legacy?: PersistedSettingsState) {
+	return {
+		archiveKeybinding: readDevicePreference(ARCHIVE_KEYBINDING_STORAGE, legacy?.archiveKeybinding),
+		sendMessageKeybinding: readDevicePreference(SEND_MESSAGE_KEYBINDING_STORAGE, legacy?.sendMessageKeybinding),
+		minimalistUiEnabled: readDevicePreference(MINIMALIST_UI_STORAGE, legacy?.minimalistUiEnabled),
+	}
+}
+
+type SettingsStoreMutators = [['zustand/persist', PersistedSettingsState]]
+
+function createSettingsStore(initializer: StateCreator<SettingsState, [], SettingsStoreMutators>) {
+	return create<SettingsState>()<SettingsStoreMutators>((set, get, store) => {
+		if (typeof window !== 'undefined') {
+			window.addEventListener('storage', (event) => {
+				if (
+					event.storageArea !== window.localStorage ||
+					(event.key !== null &&
+						event.key !== ARCHIVE_KEYBINDING_STORAGE.key &&
+						event.key !== SEND_MESSAGE_KEYBINDING_STORAGE.key &&
+						event.key !== MINIMALIST_UI_STORAGE.key)
+				) {
+					return
+				}
+				// Use the base setter to avoid persisting another tab's update.
+				set(readDevicePreferences())
+			})
+		}
+		return initializer(set, get, store)
+	})
+}
+
 const CLAUDE_CODE_MODELS = new Set<string>(
 	getModelOptionsForAgentProvider({ agent: 'claude', provider: 'anthropic' }).map((model) => model.value),
 )
@@ -658,7 +720,7 @@ export function migrateSettingsState(persistedState: unknown, version: number): 
 	return nextState
 }
 
-export const useSettingsStore = create<SettingsState>()(
+export const useSettingsStore = createSettingsStore(
 	persist(
 		(set, get) => ({
 			_lastMutationAt: 0,
@@ -821,7 +883,10 @@ export const useSettingsStore = create<SettingsState>()(
 					},
 				})),
 			// Client-only settings actions
-			setMinimalistUiEnabled: (enabled) => set({ minimalistUiEnabled: enabled }),
+			setMinimalistUiEnabled: (enabled) => {
+				saveDevicePreference(MINIMALIST_UI_STORAGE.key, enabled)
+				set({ minimalistUiEnabled: enabled })
+			},
 			setLocalDaemonEnabled: (enabled) => set({ localDaemonEnabled: enabled }),
 			setDefaultDirectory: (dir) => set({ defaultDirectory: dir }),
 			setLauncherV3PermissionsMode: (mode) => set({ launcherV3PermissionsMode: mode }),
@@ -844,8 +909,14 @@ export const useSettingsStore = create<SettingsState>()(
 			setConfirmBeforeDeletingArtifacts: (value) => set({ confirmBeforeDeletingArtifacts: value }),
 			setMultiplayerPromptingLastDuration: (value) => set({ multiplayerPromptingLastDuration: value }),
 			acknowledgeForceArchive: () => set({ forceArchiveAcknowledged: true }),
-			setArchiveKeybinding: (binding) => set({ archiveKeybinding: binding }),
-			setSendMessageKeybinding: (binding) => set({ sendMessageKeybinding: binding }),
+			setArchiveKeybinding: (binding) => {
+				saveDevicePreference(ARCHIVE_KEYBINDING_STORAGE.key, binding)
+				set({ archiveKeybinding: binding })
+			},
+			setSendMessageKeybinding: (binding) => {
+				saveDevicePreference(SEND_MESSAGE_KEYBINDING_STORAGE.key, binding)
+				set({ sendMessageKeybinding: binding })
+			},
 			setSyncForceMode: (mode) => set({ syncForceMode: mode }),
 			markMutationInFlight: () => set({ _lastMutationAt: Date.now() }),
 			applyIntegrationCapabilities: (capabilities) =>
@@ -914,6 +985,10 @@ export const useSettingsStore = create<SettingsState>()(
 			name: SETTINGS_STORAGE_KEY,
 			version: 40,
 			migrate: migrateSettingsState,
+			merge: (stored, current) => {
+				const legacy = stored as PersistedSettingsState | undefined
+				return { ...current, ...legacy, ...readDevicePreferences(legacy) }
+			},
 			// Persist user preferences
 			partialize: (state) => ({
 				defaultEditor: state.defaultEditor,
@@ -954,7 +1029,6 @@ export const useSettingsStore = create<SettingsState>()(
 				defaultCodelayerXaiModel: state.defaultCodelayerXaiModel,
 				defaultCodelayerFirepassModel: state.defaultCodelayerFirepassModel,
 				defaultDirectory: state.defaultDirectory,
-				minimalistUiEnabled: state.minimalistUiEnabled,
 				localDaemonEnabled: state.localDaemonEnabled,
 				launcherV3PermissionsMode: state.launcherV3PermissionsMode,
 				launcherV3WorkflowType: state.launcherV3WorkflowType,
@@ -985,8 +1059,6 @@ export const useSettingsStore = create<SettingsState>()(
 				confirmBeforeDeletingArtifacts: state.confirmBeforeDeletingArtifacts,
 				multiplayerPromptingLastDuration: state.multiplayerPromptingLastDuration,
 				forceArchiveAcknowledged: state.forceArchiveAcknowledged,
-				archiveKeybinding: state.archiveKeybinding,
-				sendMessageKeybinding: state.sendMessageKeybinding,
 				syncForceMode: state.syncForceMode,
 				effectiveSettings: state.effectiveSettings,
 				orgSettings: state.orgSettings,

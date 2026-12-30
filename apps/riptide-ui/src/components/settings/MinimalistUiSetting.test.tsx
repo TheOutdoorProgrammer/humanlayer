@@ -6,12 +6,12 @@ import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import { MinimalistUiSetting } from './MinimalistUiSetting'
 
 beforeEach(() => {
-	useSettingsStore.setState({ minimalistUiEnabled: false })
+	useSettingsStore.getState().setMinimalistUiEnabled(false)
 })
 
 afterEach(() => {
 	cleanup()
-	useSettingsStore.setState({ minimalistUiEnabled: false })
+	useSettingsStore.getState().setMinimalistUiEnabled(false)
 })
 
 describe('minimalist interface experiment', () => {
@@ -37,16 +37,16 @@ describe('minimalist interface experiment', () => {
 		fireEvent.click(screen.getByRole('switch', { name: 'Minimalist interface' }))
 		const storage = useSettingsStore.persist.getOptions().storage!
 		const stored = await storage.getItem('riptide-settings')
-		expect(stored?.state).toMatchObject({ minimalistUiEnabled: true, theme, defaultAgent })
+		expect(stored?.state).toMatchObject({ theme, defaultAgent })
 		cleanup()
+		useSettingsStore.setState({ minimalistUiEnabled: false })
 		await useSettingsStore.persist.rehydrate()
 		render(<MinimalistUiSetting />)
 		expect(screen.getByRole('switch', { name: 'Minimalist interface' }).getAttribute('aria-checked')).toBe('true')
 		fireEvent.click(screen.getByRole('switch', { name: 'Minimalist interface' }))
-		expect((await storage.getItem('riptide-settings'))?.state).toMatchObject({
-			minimalistUiEnabled: false,
-			theme,
-			defaultAgent,
-		})
+		cleanup()
+		useSettingsStore.setState({ minimalistUiEnabled: true })
+		await useSettingsStore.persist.rehydrate()
+		expect(useSettingsStore.getState()).toMatchObject({ minimalistUiEnabled: false, theme, defaultAgent })
 	})
 })
