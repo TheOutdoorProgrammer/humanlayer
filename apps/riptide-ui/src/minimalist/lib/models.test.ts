@@ -293,16 +293,16 @@ describe('splitModels', () => {
 		expect(more.map((model) => model.label)).toEqual(['Fable 5.1 1M', 'Opus 4.8', 'Haiku'])
 	})
 
-	it('matches Codex models by id or by a host label like GPT-6.1-Sol', () => {
+	it('matches recent Codex models by id or host label and keeps the saved model in view', () => {
 		const codex = [
 			option('gpt-6.1-sol', 'GPT-6.1-Sol', 'codelayer'),
-			option('gpt-6.1-luna', 'GPT-6.1 Luna', 'codelayer'),
-			option('host-astra', 'GPT-6-Astra', 'codelayer'),
+			option('gpt-6.2-sol', 'GPT-6.2-Sol', 'codelayer'),
+			option('host-astra', 'GPT-6.3-Astra', 'codelayer'),
 			option('gpt-6-sol', 'GPT-6-Sol', 'codelayer'),
 			option('gpt-5.5', 'GPT-5.5', 'codelayer'),
 		]
-		const { featured, more } = splitModels(codex, null)
-		expect(featured.map((model) => model.value)).toEqual(['gpt-6.1-sol', 'gpt-6.1-luna', 'host-astra'])
+		const { featured, more } = splitModels(codex, 'gpt-6.1-sol')
+		expect(featured.map((model) => model.value)).toEqual(['gpt-6.1-sol', 'gpt-6.2-sol', 'host-astra'])
 		expect(more.map((model) => model.value)).toEqual(['gpt-6-sol', 'gpt-5.5'])
 	})
 

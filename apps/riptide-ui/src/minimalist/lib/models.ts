@@ -143,9 +143,12 @@ const FEATURED_MODELS = new Set([
 	'opus-5-5',
 	'sonnet-5-5',
 	'haiku-5-5',
-	'gpt-6-1-sol',
+	'gpt-6-3-astra',
+	'gpt-6-2-astra',
+	'gpt-6-2-sol',
+	'gpt-6-1-terra',
 	'gpt-6-1-luna',
-	'gpt-6-astra',
+	'gpt-6-luna',
 ])
 
 /** "claude-opus-5-5", "Opus 5.5" and "GPT-6.1-Sol" all reduce to the same kind of key. */

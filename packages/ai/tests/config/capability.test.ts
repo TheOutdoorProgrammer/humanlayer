@@ -116,6 +116,19 @@ describe('getEffortCapability', () => {
 			})
 		}
 	})
+	test.each(['gpt-6.3-astra', 'gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-terra'])(
+		'respects each adapter’s reasoning support for %s',
+		(model) => {
+			expect(getEffortCapability('codelayer', 'codex', model)).toEqual({
+				supported: true,
+				levels: ['low', 'medium', 'high', 'xhigh'],
+			})
+			expect(getEffortCapability('fold', 'codex', model)).toEqual({
+				supported: true,
+				levels: ['low', 'medium', 'high', 'xhigh', 'max'],
+			})
+		},
+	)
 	test('fold applies its explicit Riptide Codex reasoning policy', () => {
 		for (const model of ['gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna']) {
 			expect(getEffortCapability('fold', 'codex', model)).toEqual({

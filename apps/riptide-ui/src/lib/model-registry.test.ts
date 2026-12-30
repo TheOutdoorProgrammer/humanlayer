@@ -135,7 +135,15 @@ describe('createModelRegistry with a host catalog', () => {
 
 	test('Codex keeps the backend order and the bundled versions the backend dropped', () => {
 		const offered = values(hostModels.optionsFor({ agent: 'codelayer', provider: 'codex' }))
-		expect(offered.slice(0, 3)).toEqual(['gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol'])
+		expect(offered.slice(0, 7)).toEqual([
+			'gpt-6.1-sol',
+			'gpt-6.3-astra',
+			'gpt-6.2-astra',
+			'gpt-6.2-sol',
+			'gpt-6.1-terra',
+			'gpt-6-astra',
+			'gpt-6-sol',
+		])
 		expect(offered).not.toContain('codex-auto-review')
 		expect(offered.slice(-2)).toEqual(['gpt-5.4', 'gpt-5.4-mini'])
 	})
@@ -159,7 +167,7 @@ describe('createModelRegistry with a host catalog', () => {
 				'codex',
 			),
 		)
-		expect(merged.slice(0, 5)).toEqual(['gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-sol'])
+		expect(merged.slice(5, 9)).toEqual(['gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-sol'])
 		expect(merged).toContain('gpt-5.6-terra')
 		expect(merged.slice(-2)).toEqual(['gpt-5.4', 'gpt-5.4-mini'])
 	})
@@ -207,6 +215,20 @@ describe('createModelRegistry with a host catalog', () => {
 })
 
 describe('BUNDLED_MODEL_REGISTRY', () => {
+	test.each(['codelayer', 'fold'] as const)('offers the latest Codex models to the standard %s picker', (agent) => {
+		const selection = { agent, provider: 'codex' as const }
+		const offered = values(BUNDLED_MODEL_REGISTRY.optionsFor(selection))
+		expect(offered.slice(0, 5)).toEqual([
+			'gpt-6.1-sol',
+			'gpt-6.3-astra',
+			'gpt-6.2-astra',
+			'gpt-6.2-sol',
+			'gpt-6.1-terra',
+		])
+		expect(offered).not.toContain('gpt-reserve')
+		expect(offered).not.toContain('codex-auto-review')
+	})
+
 	test('answers exactly like the bundled tables', () => {
 		expect(BUNDLED_MODEL_REGISTRY.optionsFor({ agent: 'claude', provider: 'anthropic' })).toEqual(
 			getModelOptionsForAgentProvider({ agent: 'claude', provider: 'anthropic' }),

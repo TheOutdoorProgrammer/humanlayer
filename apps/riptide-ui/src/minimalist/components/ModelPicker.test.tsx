@@ -52,6 +52,25 @@ afterEach(() => {
 
 describe('Codex model availability', () => {
 	it.each([
+		['GPT-6.3 Astra', 'gpt-6.3-astra'],
+		['GPT-6.2 Astra', 'gpt-6.2-astra'],
+		['GPT-6.2 Sol', 'gpt-6.2-sol'],
+		['GPT-6.1 Terra', 'gpt-6.1-terra'],
+	])('offers %s up front without a host catalog', (label, model) => {
+		const onSettingsChange = vi.fn()
+		openPicker({ settings: claude, onSettingsChange, catalog: modelCatalog(null) })
+
+		fireEvent.click(screen.getByRole('button', { name: label }))
+		expect(onSettingsChange).toHaveBeenCalledWith({
+			agent: 'codelayer',
+			model,
+			effort: 'high',
+			fastMode: false,
+			permissionsMode: 'bypass',
+		})
+	})
+
+	it.each([
 		{ name: 'missing', supported_models: null },
 		{ name: 'failed', supported_models: report({ status: 'unavailable', reason: 'transport', models: [] }) },
 		{ name: 'empty', supported_models: report({ status: 'ok', models: [] }) },
