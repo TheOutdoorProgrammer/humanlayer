@@ -138,11 +138,12 @@ export class SyncManager implements ISyncManager {
 			fileSizeBytes,
 		})
 
-		await fetch(uploadUrl, {
+		const response = await fetch(uploadUrl, {
 			method: 'PUT',
 			body: bytes,
 			headers: { 'Content-Type': contentType },
 		})
+		if (!response.ok) throw new Error(`Artifact upload failed with HTTP ${response.status}`)
 
 		return { artifactId }
 	}

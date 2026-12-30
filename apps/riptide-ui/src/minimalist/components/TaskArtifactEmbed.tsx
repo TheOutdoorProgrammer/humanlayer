@@ -1,19 +1,25 @@
+import { getArtifactPreviewUrl } from '@humanlayer/ui/lib/artifact-preview-url'
+import { isPdfFile, isPreviewableFile } from '@humanlayer/ui/lib/file-types'
 import { ExternalLink } from 'lucide-react'
 
+import { useHtmlArtifactDocument } from '@/hooks/live-queries/useHtmlArtifactDocument'
 import { useTaskArtifactUrl } from '@/hooks/useTaskArtifactUrl'
 import { getArtifactDisplayName, isImageFileName, toTaskArtifactReference } from '@/lib/task-artifact-path'
 import { useOpenInTask } from '@/minimalist/lib/thread-panel'
 
-/**
- * A file from a task's directory shown in place: an image as itself, HTML and other files
- * in a sandboxed frame. The name opens the file in its task's side panel.
- */
 export function TaskArtifactEmbed({ path }: { path: string }) {
 	const reference = toTaskArtifactReference(path)
 	const { artifact, url, isLoading, error } = useTaskArtifactUrl(reference)
 	const openInTask = useOpenInTask()
 	const name = getArtifactDisplayName(reference.fileName)
 	const taskId = artifact?.task_id
+	const htmlSrcDoc = useHtmlArtifactDocument({
+		artifactId: artifact?.id,
+		fileName: reference.fileName,
+		imageUrl: url,
+		storageType: artifact?.storage_type,
+		iframeRenderKey: artifact?.last_updated_at?.toString(),
+	})
 
 	const head = (
 		<div className="embed-head">
@@ -50,20 +56,26 @@ export function TaskArtifactEmbed({ path }: { path: string }) {
 		)
 	if (isLoading || !artifact) return <div className="embed embed-wait">{head}</div>
 	// Documents stored as text have no file to show; the name opens them.
-	if (!url) return <div className="embed">{head}</div>
+	if (!url || !isPreviewableFile(reference.fileName)) return <div className="embed">{head}</div>
 
+	const previewUrl = getArtifactPreviewUrl(url)
 	return (
 		<div className="embed">
 			{head}
 			{isImageFileName(reference.fileName) ? (
-				<img className="embed-image" src={url} alt={name} />
+				<img className="embed-image" src={previewUrl} alt={name} />
 			) : (
 				<iframe
 					key={artifact.last_updated_at?.toString()}
 					className="embed-frame"
-					src={url}
+					src={previewUrl}
+					srcDoc={htmlSrcDoc ?? undefined}
 					title={name}
-					sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
+					sandbox={
+						isPdfFile(reference.fileName)
+							? undefined
+							: 'allow-scripts allow-popups allow-popups-to-escape-sandbox'
+					}
 				/>
 			)}
 		</div>

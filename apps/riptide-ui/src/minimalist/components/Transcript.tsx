@@ -1,3 +1,4 @@
+import { getArtifactPreviewUrl } from '@humanlayer/ui/lib/artifact-preview-url'
 import { eq, useLiveQuery } from '@tanstack/react-db'
 import { Check, ChevronDown, ChevronRight, FileText, GitFork, MessageSquare } from 'lucide-react'
 import { useState } from 'react'
@@ -167,7 +168,7 @@ function SentFile({ taskId, fileName }: { taskId?: string | null; fileName: stri
 	if (isImage(fileName) && url) {
 		return (
 			<a className="sent-image" href={url} target="_blank" rel="noreferrer" title={name}>
-				<img src={url} alt={name} />
+				<img src={getArtifactPreviewUrl(url)} alt={name} />
 			</a>
 		)
 	}

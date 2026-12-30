@@ -1,7 +1,9 @@
 import type { ArtifactComment } from '@humanlayer/db/tables/artifact-comments'
 import type { Task } from '@humanlayer/db/tables/tasks'
 import type { AnchorV2 } from '@humanlayer/ui/artifact-viewer-v2'
+import { getArtifactPreviewUrl } from '@humanlayer/ui/lib/artifact-preview-url'
 import { draftSessionStorageKeys } from '@humanlayer/ui/lib/draft-session-storage-keys'
+import { isPdfFile } from '@humanlayer/ui/lib/file-types'
 import { eq, useLiveQuery } from '@tanstack/react-db'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
@@ -103,13 +105,14 @@ export function ArtifactView(props: {
 	focus?: PanelFocus
 	children?: ReactNode
 }) {
-	if (isImageArtifact(props.artifact)) return <ImageView artifact={props.artifact}>{props.children}</ImageView>
+	if (isImageArtifact(props.artifact) || isPdfFile(props.artifact.file_name)) {
+		return <BinaryView artifact={props.artifact}>{props.children}</BinaryView>
+	}
 	if (isHtmlArtifact(props.artifact)) return <HtmlView artifact={props.artifact}>{props.children}</HtmlView>
 	return <DocumentView {...props} />
 }
 
-/** An image artifact, fetched through the same signed download link the standard viewer uses. */
-function ImageView({ artifact, children }: { artifact: TaskArtifact; children?: ReactNode }) {
+function BinaryView({ artifact, children }: { artifact: TaskArtifact; children?: ReactNode }) {
 	const { queryClient: api } = useRiptideApi()
 	const { data, isLoading, isError } = useQuery({
 		...artifactDownloadUrlQueryOptions(api, { id: artifact.id, last_updated_at: artifact.last_updated_at ?? 0n }),
@@ -117,6 +120,7 @@ function ImageView({ artifact, children }: { artifact: TaskArtifact; children?: 
 		retry: false,
 	})
 	const name = artifactName(artifact.file_name)
+	const previewUrl = data?.downloadUrl ? getArtifactPreviewUrl(data.downloadUrl) : undefined
 	return (
 		<>
 			<div className="phead">
@@ -132,9 +136,14 @@ function ImageView({ artifact, children }: { artifact: TaskArtifact; children?: 
 			<div className="doc image-artifact">
 				{isLoading ? <div className="boot-mark" /> : null}
 				{isError ? (
-					<div className="empty pad">Could not load this image. Reload the page to try again.</div>
+					<div className="empty pad">Could not load this file. Reload the page to try again.</div>
 				) : null}
-				{data?.downloadUrl ? <img src={data.downloadUrl} alt={name} /> : null}
+				{previewUrl &&
+					(isPdfFile(artifact.file_name) ? (
+						<iframe className="embed-frame" src={previewUrl} title={name} />
+					) : (
+						<img src={previewUrl} alt={name} />
+					))}
 			</div>
 		</>
 	)
@@ -186,7 +195,7 @@ function HtmlView({ artifact, children }: { artifact: TaskArtifact; children?: R
 					// A srcDoc, when there is one, wins over the src.
 					<iframe
 						key={artifact.last_updated_at?.toString()}
-						src={url}
+						src={url ? getArtifactPreviewUrl(url) : undefined}
 						srcDoc={rewritten ?? text}
 						title={name}
 						sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"

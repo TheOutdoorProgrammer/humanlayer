@@ -1,3 +1,4 @@
+import { getArtifactPreviewUrl } from '@humanlayer/ui/lib/artifact-preview-url'
 import { isHtmlFile } from '@humanlayer/ui/lib/file-types'
 import { resolveArtifactSubpath, rewriteRelativeAssets } from '@humanlayer/ui/lib/html-artifact-assets'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -63,7 +64,7 @@ export function useHtmlArtifactDocument({
 					staleTime: DOWNLOAD_URL_STALE_TIME_MS,
 					retry: false,
 				})
-				return downloadUrl
+				return getArtifactPreviewUrl(downloadUrl)
 			})
 
 			return rewrittenCount > 0 ? rewritten : null

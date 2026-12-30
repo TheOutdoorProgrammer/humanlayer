@@ -1,5 +1,7 @@
 import { Button } from '@humanlayer/ui/components/button'
 import { Dialog, DialogContent } from '@humanlayer/ui/components/dialog'
+import { getArtifactPreviewUrl } from '@humanlayer/ui/lib/artifact-preview-url'
+import { isPdfFile, isPreviewableFile } from '@humanlayer/ui/lib/file-types'
 import { cn } from '@humanlayer/ui/lib/utils'
 import { Expand, Loader2 } from 'lucide-react'
 import { memo, use, useState } from 'react'
@@ -8,6 +10,7 @@ import { HotkeyScopeBoundary } from '@/components/HotkeyScopeBoundary'
 import { SyncContext } from '@/components/providers/SyncContext'
 import { ArtifactImagePreview, TaskArtifactInline } from '@/components/TaskArtifactInline'
 import { HOTKEY_SCOPES } from '@/hooks/hotkeys/scopes'
+import { useHtmlArtifactDocument } from '@/hooks/live-queries/useHtmlArtifactDocument'
 import { useTaskArtifactUrl } from '@/hooks/useTaskArtifactUrl'
 import { getArtifactDisplayName, isImageFileName, toTaskArtifactReference } from '@/lib/task-artifact-path'
 
@@ -43,6 +46,7 @@ function ArtifactError({ filePath, message, className }: { filePath: string; mes
 
 interface ArtifactIframeProps {
 	url: string
+	htmlSrcDoc?: string | null
 	fileName: string
 	iframeRenderKey?: string
 	className?: string
@@ -52,21 +56,24 @@ interface ArtifactIframeProps {
 
 const ArtifactIframe = memo(function ArtifactIframe({
 	url,
+	htmlSrcDoc,
 	fileName,
 	iframeRenderKey,
 	className,
 	isFullscreenOpen,
 	onFullscreenChange,
 }: ArtifactIframeProps) {
+	const sandbox = isPdfFile(fileName) ? undefined : 'allow-scripts allow-popups allow-popups-to-escape-sandbox'
 	return (
 		<>
 			<div className={cn('relative overflow-hidden', className)}>
 				<iframe
 					key={iframeRenderKey}
 					src={url}
+					srcDoc={htmlSrcDoc ?? undefined}
 					title={fileName}
 					className="w-full h-[500px] border-0"
-					sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
+					sandbox={sandbox}
 				/>
 				<div className="absolute right-2 top-8" contentEditable={false}>
 					<Button
@@ -96,9 +103,10 @@ const ArtifactIframe = memo(function ArtifactIframe({
 						<iframe
 							key={iframeRenderKey}
 							src={url}
+							srcDoc={htmlSrcDoc ?? undefined}
 							title={fileName}
 							className="w-full h-full border-0"
-							sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
+							sandbox={sandbox}
 							tabIndex={-1}
 						/>
 					</DialogContent>
@@ -136,6 +144,13 @@ function SyncedTaskArtifactViewer({ code, filePath: filePathProp, className }: T
 	const reference = toTaskArtifactReference(filePath)
 	const { fileName } = reference
 	const { artifact, url: artifactUrl, isLoading: isUrlLoading, error: urlError } = useTaskArtifactUrl(reference)
+	const htmlSrcDoc = useHtmlArtifactDocument({
+		artifactId: artifact?.id,
+		fileName,
+		imageUrl: artifactUrl,
+		storageType: artifact?.storage_type,
+		iframeRenderKey: artifact?.last_updated_at?.toString(),
+	})
 
 	if (urlError) {
 		return <ArtifactError filePath={filePath} message={urlError.message} className={className} />
@@ -149,7 +164,7 @@ function SyncedTaskArtifactViewer({ code, filePath: filePathProp, className }: T
 		return <ArtifactError filePath={filePath} message="artifact not found or not synced" className={className} />
 	}
 
-	if (!artifactUrl) {
+	if (!artifactUrl || !isPreviewableFile(fileName)) {
 		return <TaskArtifactInline path={filePath} />
 	}
 
@@ -159,7 +174,8 @@ function SyncedTaskArtifactViewer({ code, filePath: filePathProp, className }: T
 
 	return (
 		<ArtifactIframe
-			url={artifactUrl}
+			url={getArtifactPreviewUrl(artifactUrl)}
+			htmlSrcDoc={htmlSrcDoc}
 			fileName={fileName}
 			iframeRenderKey={artifact.last_updated_at?.toString()}
 			className={className}

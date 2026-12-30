@@ -1,5 +1,6 @@
 import { Button } from '@humanlayer/ui/components/button'
 import { Dialog, DialogContent } from '@humanlayer/ui/components/dialog'
+import { getArtifactPreviewUrl } from '@humanlayer/ui/lib/artifact-preview-url'
 import { cn } from '@humanlayer/ui/lib/utils'
 import { Link } from '@tanstack/react-router'
 import { Expand, FileText, ImageIcon, ImageOff } from 'lucide-react'
@@ -35,11 +36,17 @@ export const ArtifactImagePreview = memo(function ArtifactImagePreview({
 	imageClassName,
 }: ArtifactImagePreviewProps) {
 	const [isFullscreenOpen, setIsFullscreenOpen] = useState(false)
+	const previewUrl = getArtifactPreviewUrl(url)
 
 	return (
 		<>
 			<span className={cn('group relative inline-block max-w-full align-top', className)}>
-				<img src={url} alt={alt} title={alt} className={cn('max-w-full rounded align-top', imageClassName)} />
+				<img
+					src={previewUrl}
+					alt={alt}
+					title={alt}
+					className={cn('max-w-full rounded align-top', imageClassName)}
+				/>
 				<span
 					className="absolute right-2 top-2 opacity-0 transition-opacity group-hover:opacity-100"
 					contentEditable={false}
@@ -68,7 +75,7 @@ export const ArtifactImagePreview = memo(function ArtifactImagePreview({
 			>
 				<Dialog open={isFullscreenOpen} onOpenChange={setIsFullscreenOpen}>
 					<DialogContent className="!max-w-[95vw] !w-[95vw] !h-[95vh] !p-2 !gap-0 overflow-hidden flex items-center justify-center">
-						<img src={url} alt={alt} className="max-w-full max-h-full object-contain" />
+						<img src={previewUrl} alt={alt} className="max-w-full max-h-full object-contain" />
 					</DialogContent>
 				</Dialog>
 			</HotkeyScopeBoundary>

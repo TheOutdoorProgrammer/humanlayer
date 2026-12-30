@@ -13,6 +13,7 @@ import { MarkdownViewer, type CommentData, type SelectionInfo } from '../markdow
 import type { ExternalBlockComment, BlockClickInfo, CommentBlockHoverInfo, CommentClickInfo } from '../markdown-viewer/CommentGutter'
 import type { CustomLanguageRenderers } from '../markdown-viewer/CodeBlock'
 import type { GutterItemInfo } from '../markdown-viewer/CommentGutterOverlay'
+import { getArtifactPreviewUrl } from '@humanlayer/ui/lib/artifact-preview-url'
 import {
   isHtmlFile,
   isImageFile,
@@ -390,6 +391,7 @@ export const ArtifactViewer: FC<ArtifactViewerProps> = ({
 	const viewOptions = getArtifactViewerViewOptions(fileName)
   const isImage = isImageFile(fileName ?? '')
   const isPdf = isPdfFile(fileName ?? '')
+  const previewUrl = imageUrl ? getArtifactPreviewUrl(imageUrl) : null
   const isHtml = isHtmlFile(fileName ?? '')
   const isPreviewable = isPreviewableFile(fileName ?? '')
   const isS3Artifact = storageType === 's3'
@@ -594,18 +596,18 @@ export const ArtifactViewer: FC<ArtifactViewerProps> = ({
           </div>
         </div>
       )}
-      {isImage && imageUrl ? (
+      {isImage && previewUrl ? (
         <div className="flex items-center justify-center p-4 min-h-[200px]">
           <img
-            src={imageUrl}
+            src={previewUrl}
             alt={fileName ?? 'Image'}
             className="max-w-full max-h-[80vh] object-contain"
           />
         </div>
-      ) : isPdf && imageUrl ? (
+      ) : isPdf && previewUrl ? (
         <iframe
           key={iframeRenderKey}
-          src={imageUrl}
+          src={previewUrl}
           title={fileName ?? 'PDF'}
           className="w-full h-[80vh] border-0"
         />
@@ -617,13 +619,15 @@ export const ArtifactViewer: FC<ArtifactViewerProps> = ({
           className="w-full h-[80vh] border-0"
           sandbox={HTML_SRCDOC_SANDBOX}
         />
-      ) : isHtml && imageUrl ? (
+      ) : isHtml && previewUrl ? (
         <iframe
           key={iframeRenderKey}
-          src={imageUrl}
+          src={previewUrl}
           title={fileName ?? 'HTML'}
           className="w-full h-[80vh] border-0"
-          sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+          sandbox={previewUrl === imageUrl
+            ? 'allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox'
+            : 'allow-scripts'}
         />
       ) : isS3Artifact && !isPreviewable ? (
         <div className="flex items-center justify-center p-8 text-muted-foreground">
