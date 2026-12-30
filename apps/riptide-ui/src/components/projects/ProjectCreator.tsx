@@ -95,6 +95,7 @@ export function ProjectCreator({
 	githubRepositoriesLoading = false,
 	githubError,
 	githubConnected,
+	githubManagementUrl,
 	onSubmittingChange,
 	repositoryPickerPortalContainer,
 }: {
@@ -108,6 +109,7 @@ export function ProjectCreator({
 	readonly githubRepositoriesLoading?: boolean
 	readonly githubError?: string
 	readonly githubConnected?: boolean
+	readonly githubManagementUrl?: string
 	readonly onSubmittingChange?: (submitting: boolean) => void
 	readonly repositoryPickerPortalContainer?: HTMLElement | null
 }) {
@@ -258,6 +260,13 @@ export function ProjectCreator({
 								: 'Add a repository by entering its HTTPS or SSH Git URL.'}
 					</p>
 				</div>
+				{githubManagementUrl && (
+					<Button asChild size="sm" variant="outline">
+						<a href={githubManagementUrl} target="_blank" rel="noopener noreferrer">
+							{hasGitHubConnection ? 'Manage GitHub' : 'Connect GitHub'}
+						</a>
+					</Button>
+				)}
 				<ProjectRepositoryPicker
 					portalContainer={repositoryPickerPortalContainer}
 					githubRepositories={githubRepositories}

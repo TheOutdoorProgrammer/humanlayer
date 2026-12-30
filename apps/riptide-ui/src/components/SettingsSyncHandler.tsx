@@ -5,6 +5,7 @@ import { useAuth } from '@workos-inc/authkit-react'
 import { useSettingsStore } from '@/hooks/stores/settingsStore'
 import { useMountEffect } from '@/hooks/useMountEffect'
 import { useRiptideApi } from '@/orpc/client'
+import { integrationCapabilitiesQuery } from '@/queries/integration-capabilities'
 
 type ServerSettings = Parameters<ReturnType<typeof useSettingsStore.getState>['applyServerSettings']>[0]
 
@@ -51,17 +52,9 @@ export function SettingsSyncHandler() {
 		enabled: scope !== null,
 	})
 
-	const capabilitiesOptions = api.integrations.getCapabilities.queryOptions({
-		input: {},
-		context: { silent: true },
-	})
 	const capabilities = useQuery({
-		...capabilitiesOptions,
-		queryKey: [...capabilitiesOptions.queryKey, authScope],
+		...integrationCapabilitiesQuery(api, authScope),
 		enabled: scope !== null,
-		staleTime: Number.POSITIVE_INFINITY,
-		gcTime: Number.POSITIVE_INFINITY,
-		retry: false,
 	})
 
 	return (

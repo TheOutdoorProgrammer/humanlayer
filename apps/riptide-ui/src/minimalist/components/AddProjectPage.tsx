@@ -3,6 +3,10 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
 
+import {
+	projectGitHubRemoteUrl,
+	useProjectGitHubRepositories,
+} from '@/components/projects/useProjectGitHubRepositories'
 import { SettingsGroup } from '@/minimalist/components/SettingsControls'
 import { useHosts } from '@/minimalist/lib/data'
 import { useUi } from '@/minimalist/lib/ui-state'
@@ -21,6 +25,8 @@ export function AddProjectPage() {
 	const { showToast } = useUi()
 	const action = useAction()
 	const { hosts } = useHosts()
+	const github = useProjectGitHubRepositories(false)
+	const githubRepositories = github.repositories.filter((repository) => !repository.archived)
 	const [remote, setRemote] = useState('')
 	const [name, setName] = useState('')
 	const [branch, setBranch] = useState('main')
@@ -31,6 +37,9 @@ export function AddProjectPage() {
 	const [shared, setShared] = useState(false)
 
 	const identity = normalizeRepositoryIdentity(remote)
+	const selectedGitHubRepository = githubRepositories.find(
+		(repository) => projectGitHubRemoteUrl(repository) === remote,
+	)
 	const derivedName = identity ? repositoryNameFromIdentity(identity) : ''
 	const host =
 		hosts.find((entry) => entry.host.host_id === hostId) ?? hosts.find((entry) => entry.online) ?? hosts[0] ?? null
@@ -84,6 +93,57 @@ export function AddProjectPage() {
 				Each task in a project gets its own worktree and branch, so the agent never edits your checkout.
 			</p>
 			<SettingsGroup>
+				{github.managementUrl && (
+					<div className="frow">
+						<span className="l">
+							<b>GitHub</b>
+						</span>
+						<div className="flex flex-wrap items-center gap-2">
+							<a
+								className="btn ghost"
+								href={github.managementUrl}
+								target="_blank"
+								rel="noopener noreferrer"
+							>
+								{github.connected ? 'Manage GitHub' : 'Connect GitHub'}
+							</a>
+							{github.loading && <span role="status">Loading GitHub repositories…</span>}
+							{github.error && <span role="alert">{github.error}</span>}
+							{github.connected &&
+								!github.loading &&
+								!github.error &&
+								githubRepositories.length === 0 && <span>No GitHub repositories available.</span>}
+						</div>
+					</div>
+				)}
+				{githubRepositories.length > 0 && (
+					<Field label="GitHub repository">
+						<select
+							className="select"
+							value={selectedGitHubRepository ? remote : ''}
+							onChange={(event) => {
+								const repository = githubRepositories.find(
+									(entry) => projectGitHubRemoteUrl(entry) === event.target.value,
+								)
+								if (!repository) return
+								setRemote(projectGitHubRemoteUrl(repository))
+								setBranch(repository.defaultBranch)
+							}}
+						>
+							<option value="" disabled>
+								Select a repository
+							</option>
+							{githubRepositories.map((repository) => (
+								<option
+									key={`${repository.connectionId}:${repository.repositoryId}`}
+									value={projectGitHubRemoteUrl(repository)}
+								>
+									{repository.fullName}
+								</option>
+							))}
+						</select>
+					</Field>
+				)}
 				<Field
 					label="Repository"
 					hint={remoteError ?? 'The Git remote the agent pushes to'}

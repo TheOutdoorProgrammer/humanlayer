@@ -14,6 +14,7 @@ import { useMountEffect } from '@/hooks/useMountEffect'
 import { isPathLikeQuery, searchPathQuery } from '@/integrations/desktop/filesystem'
 import { isDesktop } from '@/lib/utils'
 
+import { projectGitHubRemoteUrl } from './useProjectGitHubRepositories'
 import { discoverRepositoryDirectory, useRepositoryDiscovery } from './useRepositoryDiscovery'
 
 export interface ProjectGitHubRepository extends GitHubRepositoryOption {
@@ -375,7 +376,7 @@ function GitHubRepositoryResults({
 				</p>
 			)}
 			{githubMatches.map((repository) => {
-				const remoteUrl = `https://github.com/${repository.fullName}.git`
+				const remoteUrl = projectGitHubRemoteUrl(repository)
 				return (
 					<CommandItem
 						key={`${repository.connectionId}:${repository.repositoryId}`}
