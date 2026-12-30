@@ -1,6 +1,6 @@
 import { Context, Effect } from 'effect'
 
-import { S3Service as LegacyS3Service } from '../../../lib/s3-service'
+import type { IS3Service } from '../../../lib/s3-service'
 import { S3PresignError } from './s3.errors'
 import type { PresignedDownloadInput, PresignedUploadInput } from './s3.schema'
 
@@ -13,7 +13,7 @@ export class S3PresigningAdapter extends Context.Service<S3PresigningAdapter, S3
 	'S3PresigningAdapter',
 ) {}
 
-export const makeLegacyS3PresigningAdapter = (legacy: LegacyS3Service): S3PresigningAdapterShape => ({
+export const makeLegacyS3PresigningAdapter = (legacy: IS3Service): S3PresigningAdapterShape => ({
 	presignDownload: (input) =>
 		Effect.tryPromise({
 			try: () => legacy.getPresignedDownloadUrl(input.key, input.expiresInMinutes),

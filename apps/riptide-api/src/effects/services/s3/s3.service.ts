@@ -6,6 +6,7 @@ import * as HttpClientResponse from 'effect/http/HttpClientResponse'
 
 import { Sentry } from '../../../instrument'
 import { S3Service as LegacyS3Service } from '../../../lib/s3-service'
+import { localFiles } from '../../../single-user/files'
 import { makeLegacyS3PresigningAdapter, S3PresigningAdapter } from './s3.client'
 import { S3UploadError } from './s3.errors'
 import type { PresignedDownloadInput, PresignedUploadInput, UploadArtifactBytesInput } from './s3.schema'
@@ -28,10 +29,13 @@ export class S3 extends Context.Service<
 	}
 >()('S3Service') {}
 
+const singleUserMode = Config.String('HUMANLAYER_SINGLE_USER').pipe(Config.withDefault('false'))
+
 export const S3LiveBase = Layer.effect(
 	S3,
 	Effect.gen(function* () {
 		const presigner = yield* S3PresigningAdapter
+		const local = (yield* singleUserMode.pipe(Effect.orDie)) === 'true'
 		const httpClient = yield* HttpClient.HttpClient
 		const capture = (error: unknown, operation: string) =>
 			Effect.logError(`S3 ${operation} failed`, error).pipe(
@@ -71,7 +75,9 @@ export const S3LiveBase = Layer.effect(
 				presigner.presignUpload({ key: input.key, contentType: input.contentType }).pipe(
 					Effect.flatMap((url) =>
 						httpClient.execute(
-							HttpClientRequest.put(url).pipe(
+							HttpClientRequest.put(
+								local ? `http://127.0.0.1:8080/file${new URL(url).search}` : url,
+							).pipe(
 								HttpClientRequest.bodyUint8Array(input.bytes),
 								HttpClientRequest.setHeader('content-type', input.contentType),
 							),
@@ -90,6 +96,9 @@ export const S3LiveBase = Layer.effect(
 const S3PresigningAdapterLive = Layer.effect(
 	S3PresigningAdapter,
 	Effect.gen(function* () {
+		if ((yield* singleUserMode) === 'true') {
+			return makeLegacyS3PresigningAdapter(localFiles(yield* Config.String('APP_ORIGIN')))
+		}
 		const bucket = yield* Config.String('S3_ARTIFACTS_BUCKET')
 		const region = yield* Config.String('S3_ARTIFACTS_REGION').pipe(Config.withDefault('us-east-1'))
 		const endpoint = yield* Config.option(Config.String('S3_ARTIFACTS_ENDPOINT'))
