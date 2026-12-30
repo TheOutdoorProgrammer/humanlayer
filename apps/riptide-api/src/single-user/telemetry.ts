@@ -24,6 +24,7 @@ function group(path: string) {
 	if (path === '/pair' || path === '/pair/redeem') return 'pair'
 	if (path === '/login' || path === '/logout') return 'login'
 	if (path === '/file') return 'artifact'
+	if (path === '/github' || path === '/integrations/github/callback') return 'github'
 	return 'ui'
 }
 

@@ -28,9 +28,15 @@ export function logout(request: Request) {
 	return redirect('/login')
 }
 
+function loginTarget(params: URLSearchParams) {
+	if (params.get('github') === '1') return { action: '/login?github=1', destination: '/github' }
+	if (params.get('pair') === 'service') return { action: '/login?pair=service', destination: '/pair?service=1' }
+	if (params.has('pair')) return { action: '/login?pair=1', destination: '/pair' }
+	return { action: '/login', destination: '/' }
+}
+
 export async function login(request: Request, username: string, hash: string) {
-	const pairing = new URL(request.url).searchParams.get('pair')
-	const destination = pairing === 'service' ? '/pair?service=1' : pairing !== null ? '/pair' : '/'
+	const { action, destination } = loginTarget(new URL(request.url).searchParams)
 	if (request.method === 'POST') {
 		if (Date.now() < nextAttempt) return new Response('Try again shortly.', { status: 429 })
 		nextAttempt = Date.now() + 1000
@@ -59,7 +65,7 @@ export async function login(request: Request, username: string, hash: string) {
 		form{width:min(21rem,85vw);display:grid;gap:1.25rem}h1{font-size:1.6rem;margin:0}
 		label{display:grid;gap:.5rem}input,button{padding:.8rem;border:1px solid #66647a;border-radius:.45rem;font:inherit}
 		input{background:#262532;color:inherit}button{background:#cbb6ff;color:#161322;font-weight:600;cursor:pointer}
-		</style><form action="/login${pairing === 'service' ? '?pair=service' : pairing !== null ? '?pair=1' : ''}" method="post"><h1>HumanLayer</h1>
+		</style><form action="${action}" method="post"><h1>HumanLayer</h1>
 		${failed ? '<div role="alert">Check your username and password.</div>' : ''}
 		<label>Username<input name="username" autocomplete="username" required autofocus></label>
 		<label>Password<input type="password" name="password" autocomplete="current-password" required></label>

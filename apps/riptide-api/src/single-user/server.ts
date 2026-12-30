@@ -20,6 +20,7 @@ import { createDeviceStore } from './devices'
 import { taskDiffAvailability } from './diffs'
 import { localOrganizations } from './directory'
 import { localFiles, serveFile } from './files'
+import { githubPage, githubReturn } from './github'
 import { hasSession, login, logout, sessionToken } from './login'
 import { pair, pairedDaemon, redeem } from './pair'
 import { observe } from './telemetry'
@@ -137,11 +138,13 @@ async function route(req: Request) {
 	const path = url.pathname
 	if (path === '/readyz') return new Response('ready')
 	const source = req.headers.get('origin')
-	if (source && source !== origin) return reject(403)
 	const host = req.headers.get('host')
 	const internal = daemonOrigin && host === new URL(daemonOrigin).host
 	if (host !== new URL(origin).host && !internal && !(path === '/file' && host === '127.0.0.1:8080'))
 		return reject(403)
+	if (path === '/integrations/github/callback' && req.method === 'GET' && host === new URL(origin).host)
+		return githubReturn()
+	if (source && source !== origin) return reject(403)
 	if (path === '/file') return serveFile(req)
 	if (path === '/pair/redeem' && !source && !internal) return redeem(req, devices)
 
@@ -167,10 +170,11 @@ async function route(req: Request) {
 		if (path === '/logout' && req.method === 'POST') return logout(req)
 		if (!hasSession(sessionToken(req))) {
 			return req.method === 'GET' && req.headers.get('accept')?.includes('text/html')
-				? Response.redirect(`${origin}/login`, 303)
+				? Response.redirect(`${origin}/login${path === '/github' ? '?github=1' : ''}`, 303)
 				: reject(401)
 		}
 		if (path === '/account') return Response.json({ user, organizations: [...accounts.keys()] })
+		if (path === '/github') return githubPage(req.method, user.id)
 		if (path.startsWith('/local/task-diffs/')) {
 			if (!auth) return reject(403)
 			if (req.method !== 'GET') return reject(405)

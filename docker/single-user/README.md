@@ -41,3 +41,11 @@ Run one server instance on port 8080 behind a reverse proxy that preserves the H
 Keep the hash, signing secret, and database credentials in your runtime secret store. Rotate the password by replacing the hash and restarting the instance. Browser sessions and interactive pairing approvals live in memory. WorkOS, billing, email invitations, and server-side AI title generation are disabled. The title defaults to the first line of the prompt.
 
 Run `bun --no-env-file test docker/single-user/session.test.ts` to check login, pairing, logout, and artifact permissions.
+
+## GitHub projects in Personal
+
+Register a read-only GitHub App with webhooks off. Set the setup URL to `/integrations/github/callback` on your HTTPS origin. Grant repository metadata read access for the picker. Contents, issues, pull requests, checks and commit statuses can also use read access.
+
+Set `SINGLE_USER_GITHUB_ACCOUNT_IDS` to the comma-separated numeric IDs of the GitHub users and organizations you trust. Set `GITHUB_APP_ID`, `GITHUB_APP_CLIENT_ID` and `GITHUB_APP_SLUG`. Store `GITHUB_APP_PRIVATE_KEY` as a PKCS#8 PEM in your secret store. The GitHub service also requires `GITHUB_APP_WEBHOOK_SECRET` even when webhooks are off. Use a random secret.
+
+Open `/github`, install the app on each account and click **Sync installations**. Repeat the sync after changing repository access. The server checks installations directly with GitHub, so the return link alone cannot connect a repository. Extra organizations keep manual Git URL entry. Cloning private repositories still requires Git credentials on the daemon host.

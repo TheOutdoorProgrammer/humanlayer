@@ -1,6 +1,8 @@
 import { Effect } from 'effect'
 
 import { GitHubService } from '../../../../effects/services/github/github.service'
+import { requireEnvironment } from '../../../../lib/environment'
+import { githubAvailable } from '../../../../single-user/github-policy'
 import { effectOrpcBaseForOrganizationAdmin } from '../../../effect-base'
 
 export const createGitHubInstallUrlProcedure =
@@ -10,6 +12,13 @@ export const createGitHubInstallUrlProcedure =
 		errors,
 	}) {
 		const github = yield* GitHubService
+		if (process.env.HUMANLAYER_SINGLE_USER === 'true') {
+			if (!github.configured || !githubAvailable(context.auth.organizationId))
+				return yield* Effect.fail(
+					errors.BAD_REQUEST({ data: { message: 'GitHub is unavailable in this organization' } }),
+				)
+			return { url: `${requireEnvironment('APP_ORIGIN')}/github`, expiresAt: Date.now() + 600_000 }
+		}
 		const installInput: {
 			organizationId: string
 			requestedByUserId: string

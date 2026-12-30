@@ -2,6 +2,7 @@ import { GitHubService } from '../../../effects/services/github/github.service'
 import { ResendService } from '../../../effects/services/resend/resend.service'
 import { SlackService } from '../../../effects/services/slack/slack.service'
 import { StripeService } from '../../../effects/services/stripe/stripe.service'
+import { githubAvailable } from '../../../single-user/github-policy'
 import { classicServicesEffectMiddleware, effectOrpcBaseOrganizationRequired } from '../../effect-base'
 
 /**
@@ -19,7 +20,7 @@ export const getIntegrationCapabilitiesProcedure = effectOrpcBaseOrganizationReq
 
 		return {
 			slack: slack.configured,
-			github: github.configured,
+			github: github.configured && githubAvailable(context.auth.organizationId),
 			jira: context.services.jira !== null,
 			linear: context.services.linear !== null,
 			billing: stripe.configured,
