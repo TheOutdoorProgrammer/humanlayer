@@ -4,7 +4,7 @@ import {
 	DEFAULT_CLAUDE_EFFORT,
 	DEFAULT_CODEX_REASONING,
 } from '@humanlayer/ai/config'
-import type { ExperimentFlags } from '@humanlayer/db/tables/user-settings'
+import { EXPERIMENT_FLAG_NAMES, type ExperimentFlags } from '@humanlayer/db/tables/user-settings'
 import type { ResolvedTaskWorkflowType } from '@humanlayer/schemas/effect/taskconfiguration'
 import type { SelectableModelProvider } from '@humanlayer/schemas/model-provider'
 import type { DiffStyle } from '@humanlayer/ui/components/diff-style-provider'
@@ -412,12 +412,18 @@ type PersistedSettingsState = Omit<
 	>,
 	'defaultModel'
 > & {
+	experimentOrganization?: string
 	defaultModel?: string
 	defaultCodelayerModel?: ModelType
 	codelayerSetupAcknowledged?: boolean
 }
 
 const SETTINGS_STORAGE_KEY = 'riptide-settings'
+// Pin the scope before an organization switch triggers a reload.
+const experimentOrganization =
+	String(import.meta.env.VITE_SINGLE_USER) === 'true'
+		? (sessionStorage.getItem('humanlayer.organization') ?? 'org_selfhosted')
+		: undefined
 const ARCHIVE_KEYBINDING_STORAGE = { key: 'riptide-archive-keybinding', values: ['mod+e', 'e'] } as const
 const SEND_MESSAGE_KEYBINDING_STORAGE = {
 	key: 'riptide-send-message-keybinding',
@@ -986,11 +992,19 @@ export const useSettingsStore = createSettingsStore(
 			version: 40,
 			migrate: migrateSettingsState,
 			merge: (stored, current) => {
-				const legacy = stored as PersistedSettingsState | undefined
-				return { ...current, ...legacy, ...readDevicePreferences(legacy) }
+				const { experimentOrganization: source, ...cached } = (stored ?? {}) as PersistedSettingsState
+				if (experimentOrganization && source !== experimentOrganization) {
+					// The API omits unset flags, so stale values survive every poll.
+					for (const flag of EXPERIMENT_FLAG_NAMES) delete cached[flag]
+					delete cached.projectsV2Enabled
+					delete cached.experimentalSubagentsEnabled
+					delete cached.haikuResearchSubagentsEnabled
+				}
+				return { ...current, ...cached, ...readDevicePreferences(cached) }
 			},
 			// Persist user preferences
 			partialize: (state) => ({
+				experimentOrganization,
 				defaultEditor: state.defaultEditor,
 				showSessionCosts: state.showSessionCosts,
 				autoUpdateEnabled: state.autoUpdateEnabled,
